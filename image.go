@@ -219,7 +219,7 @@ func ImageHandler(c echo.Context) error {
 				}
 				err := errors.Wrap(err, "Failed to fetch image")
 				fetchSpan.RecordError(err)
-				return nil, echo.NewHTTPError(500, err.Error())
+				return nil, echo.NewHTTPError(404, err.Error())
 			}
 			defer resp.Body.Close()
 
@@ -229,6 +229,10 @@ func ImageHandler(c echo.Context) error {
 				err := errors.New("fetch image response code is not 200")
 				fetchSpan.SetAttributes(attribute.Int("statusCode", resp.StatusCode))
 				fetchSpan.RecordError(err)
+				// 取得先の 5xx をそのまま返すと hyperproxy 自身の障害と区別できない
+				if resp.StatusCode >= 500 {
+					return nil, echo.NewHTTPError(404, err.Error())
+				}
 				return nil, echo.NewHTTPError(resp.StatusCode, err.Error())
 			}
 
@@ -268,7 +272,7 @@ func ImageHandler(c echo.Context) error {
 				if err != nil {
 					err := errors.Wrap(err, "Failed to download image")
 					span.RecordError(err)
-					return nil, echo.NewHTTPError(502, err.Error())
+					return nil, echo.NewHTTPError(404, err.Error())
 				}
 				err := errors.New("Image too large")
 				span.RecordError(err)
