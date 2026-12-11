@@ -330,7 +330,18 @@ func ImageHandler(c echo.Context) error {
 	}
 
 	apng := strings.HasSuffix(remoteURL, ".apng")
-	ok := resizeImage(originalCachePath+".data", requestCachePath+".datawip", width, height, apng)
+	// 同じ .datawip へ並行に書くと、先に rename された .data を後続が書き換え中のまま配信してしまう
+	ok, _, _ := group.Do(requestCacheKey, func() (interface{}, error) {
+		ok := resizeImage(originalCachePath+".data", requestCachePath+".datawip", width, height, apng)
+		if ok == 0 {
+			err := os.Rename(requestCachePath+".datawip", requestCachePath+".data")
+			if err != nil {
+				err := errors.Wrap(err, "Failed to rename cache file")
+				span.RecordError(err)
+			}
+		}
+		return ok, nil
+	})
 	if ok != 0 {
 		fmt.Println("  [error] Resize Fail Returning original image")
 		err := errors.New("Failed to resize image")
@@ -338,12 +349,6 @@ func ImageHandler(c echo.Context) error {
 		c.Response().Header().Set("Cache-Control", "public, max-age=86400, s-maxage=86400, immutable")
 		c.Response().Header().Set("Content-Type", resp.Header.Get("Content-Type"))
 		return c.File(originalCachePath + ".data")
-	}
-
-	err = os.Rename(requestCachePath+".datawip", requestCachePath+".data")
-	if err != nil { // maybe another request has already renamed it
-		err := errors.Wrap(err, "Failed to rename cache file")
-		span.RecordError(err)
 	}
 
 	fmt.Println("  Returning resized image")

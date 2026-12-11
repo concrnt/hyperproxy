@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -121,6 +122,39 @@ func TestUpstreamFailureIsNotServerError(t *testing.T) {
 		rec := serveImageHandler(t, tc.url+"?n="+nonce)
 		if rec.Code != tc.code {
 			t.Errorf("%s: status = %d, want %d (%s)", tc.url, rec.Code, tc.code, rec.Body.String())
+		}
+	}
+}
+
+func TestConcurrentRequestsGetSameImage(t *testing.T) {
+	useUnguardedClient(t)
+
+	src, _ := os.ReadFile(fixture(t, "concurrent.jpg", writeJPEG(4000, 3000, 1)))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/jpeg")
+		w.Write(src)
+	}))
+	defer srv.Close()
+
+	for round := 0; round < 40; round++ {
+		url := srv.URL + "/concurrent.jpg?n=" + fmt.Sprint(time.Now().UnixNano())
+		bodies := make([][]byte, 32)
+		var wg sync.WaitGroup
+		for i := range bodies {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				time.Sleep(time.Duration(i*round) * 500 * time.Microsecond)
+				bodies[i] = serveImageHandler(t, url).Body.Bytes()
+			}()
+		}
+		wg.Wait()
+
+		want := serveImageHandler(t, url).Body.Bytes()
+		for i, body := range bodies {
+			if !bytes.Equal(body, want) {
+				t.Errorf("round %d request %d: got %d bytes, want %d", round, i, len(body), len(want))
+			}
 		}
 	}
 }
