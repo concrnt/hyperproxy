@@ -89,6 +89,42 @@ func TestImageSizeLimit(t *testing.T) {
 	}
 }
 
+func TestUpstreamFailureIsNotServerError(t *testing.T) {
+	useUnguardedClient(t)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/gone.png":
+			w.WriteHeader(410)
+		case "/broken.png":
+			w.WriteHeader(503)
+		case "/truncated.png":
+			w.Header().Set("Content-Type", "image/png")
+			w.Header().Set("Content-Length", "1024")
+			w.Write([]byte("partial"))
+		}
+	}))
+	closed := httptest.NewServer(nil)
+	closed.Close()
+
+	nonce := fmt.Sprint(time.Now().UnixNano())
+	cases := []struct {
+		url  string
+		code int
+	}{
+		{srv.URL + "/gone.png", 410},
+		{srv.URL + "/broken.png", 404},
+		{srv.URL + "/truncated.png", 404},
+		{closed.URL + "/refused.png", 404},
+	}
+	for _, tc := range cases {
+		rec := serveImageHandler(t, tc.url+"?n="+nonce)
+		if rec.Code != tc.code {
+			t.Errorf("%s: status = %d, want %d (%s)", tc.url, rec.Code, tc.code, rec.Body.String())
+		}
+	}
+}
+
 func TestSummaryReadsOnlyHead(t *testing.T) {
 	useUnguardedClient(t)
 	mc = memcache.New("127.0.0.1:1")
