@@ -23,6 +23,9 @@ type Summary struct {
 	Icon        string `json:"icon"`
 	Description string `json:"description"`
 	Thumbnail   string `json:"thumbnail,omitempty"`
+
+	VRChat   *VRChatPreview   `json:"vrchat,omitempty"`
+	Resonite *ResonitePreview `json:"resonite,omitempty"`
 }
 
 type Meta struct {
@@ -79,6 +82,23 @@ func SummaryHandler(c echo.Context) error {
 
 	if parsedUrl.Scheme != "http" && parsedUrl.Scheme != "https" {
 		return invalidURL(c, "Invalid URL", cacheKey)
+	}
+
+	expiration := int32(60 * 60 * 24) // 1 day
+	for _, provider := range []func(*url.URL) (*Summary, int32){vrchatSummary, resoniteSummary} {
+		provided, ttl := provider(parsedUrl)
+		if ttl != 0 {
+			expiration = ttl
+		}
+		if provided != nil {
+			summaryJson, _ := json.Marshal(provided)
+			mc.Set(&memcache.Item{
+				Key:        cacheKey,
+				Value:      summaryJson,
+				Expiration: expiration,
+			})
+			return c.JSON(http.StatusOK, provided)
+		}
 	}
 
 	targetHost := parsedUrl.Hostname()
@@ -256,7 +276,7 @@ SKIP_TRANSFORM:
 		err := mc.Set(&memcache.Item{
 			Key:        cacheKey,
 			Value:      summaryJson,
-			Expiration: 60 * 60 * 24, // 1 day
+			Expiration: expiration,
 		})
 		if err != nil {
 			fmt.Println(err)
