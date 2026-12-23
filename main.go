@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"os"
 	"time"
 
 	"github.com/bradfitz/gomemcache/memcache"
@@ -29,6 +28,7 @@ var (
 )
 
 var (
+	config Config
 	mc     *memcache.Client
 	client = newSafeClient()
 	tracer = otel.Tracer("hyperproxy")
@@ -40,13 +40,19 @@ const (
 
 func main() {
 
-	mc = memcache.New(os.Getenv("MEMCACHED_HOST"))
+	var err error
+	config, err = loadConfig()
+	if err != nil {
+		panic("failed to load config: " + err.Error())
+	}
+
+	mc = memcache.New(config.Backends.MemcachedAddr)
 	defer mc.Close()
 
 	e := echo.New()
 	e.Use(middleware.Recover())
 
-	traceEndpoint := os.Getenv("HYPERPROXY_TRACE_ENDPOINT")
+	traceEndpoint := config.Observability.TraceEndpoint
 	if traceEndpoint != "" {
 		cleanup, err := setupTraceProvider(traceEndpoint, "hyperproxy", "")
 		if err != nil {
@@ -112,12 +118,7 @@ func main() {
 
 	e.GET("/metrics", echoprometheus.NewHandler())
 
-	PORT := os.Getenv("PORT")
-	if PORT == "" {
-		PORT = "8080"
-	}
-
-	e.Logger.Fatal(e.Start(":" + PORT))
+	e.Logger.Fatal(e.Start(":" + config.Server.Port))
 }
 
 func setupTraceProvider(endpoint string, serviceName string, serviceVersion string) (func(), error) {

@@ -11,7 +11,6 @@ import "C"
 import (
 	"context"
 	"fmt"
-	"os"
 	"os/exec"
 	"runtime"
 	"strconv"
@@ -27,8 +26,8 @@ func init_resize() {
 	}
 
 	n := runtime.GOMAXPROCS(0)
-	if v, err := strconv.Atoi(os.Getenv("HYPERPROXY_RESIZE_CONCURRENCY")); err == nil && v > 0 {
-		n = v
+	if config.Image.ResizeConcurrency > 0 {
+		n = config.Image.ResizeConcurrency
 	}
 	sem = make(chan struct{}, n)
 }

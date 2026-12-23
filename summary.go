@@ -107,7 +107,11 @@ func SummaryHandler(c echo.Context) error {
 	if err != nil {
 		return c.String(http.StatusBadRequest, "Invalid URL")
 	}
-	req.Header.Set("User-Agent", useragent)
+	ua := config.UserAgents[targetHost]
+	if ua == "" {
+		ua = useragent
+	}
+	req.Header.Set("User-Agent", ua)
 	resp, err := client.Do(req)
 	if err != nil {
 		fmt.Println("Error fetching URL: ", err)

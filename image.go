@@ -210,7 +210,11 @@ func ImageHandler(c echo.Context) error {
 				fetchSpan.RecordError(err)
 				return nil, echo.NewHTTPError(500, err.Error())
 			}
-			req.Header.Set("User-Agent", useragent)
+			ua := config.UserAgents[parsedUrl.Hostname()]
+			if ua == "" {
+				ua = useragent
+			}
+			req.Header.Set("User-Agent", ua)
 			resp, err = client.Do(req)
 			if err != nil {
 				if errors.Is(err, errDeniedAddress) {
