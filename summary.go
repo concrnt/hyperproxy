@@ -24,8 +24,10 @@ type Summary struct {
 	Description string `json:"description"`
 	Thumbnail   string `json:"thumbnail,omitempty"`
 
-	VRChat   *VRChatPreview   `json:"vrchat,omitempty"`
-	Resonite *ResonitePreview `json:"resonite,omitempty"`
+	VRChat    *VRChatPreview   `json:"vrchat,omitempty"`
+	Resonite  *ResonitePreview `json:"resonite,omitempty"`
+	Emojipack bool             `json:"emojipack,omitempty"`
+	Theme     json.RawMessage  `json:"theme,omitempty"`
 }
 
 type Meta struct {
@@ -130,7 +132,42 @@ func SummaryHandler(c echo.Context) error {
 	contentType := resp.Header.Get("Content-Type")
 
 	// meta は head にあるので先頭だけ読めば足りる
-	z := html.NewTokenizer(io.LimitReader(resp.Body, MaxSummaryBytes))
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, MaxSummaryBytes))
+
+	// gist の raw は text/plain で返るので Content-Type では判定しない
+	var doc struct {
+		Name    string `json:"name"`
+		IconURL string `json:"iconURL"`
+		Emojis  []struct {
+			Shortcode string `json:"shortcode"`
+			ImageURL  string `json:"imageURL"`
+		} `json:"emojis"`
+		Content  map[string]any `json:"content"`
+		UI       map[string]any `json:"ui"`
+		Backdrop map[string]any `json:"backdrop"`
+		Meta     struct {
+			Name string `json:"name"`
+		} `json:"meta"`
+	}
+	if json.Unmarshal(body, &doc) == nil {
+		if len(doc.Emojis) > 0 && doc.Emojis[0].Shortcode != "" && doc.Emojis[0].ImageURL != "" {
+			summary.Title = doc.Name
+			summary.Icon = doc.IconURL
+			summary.Emojipack = true
+		} else if doc.Content != nil && doc.UI != nil && doc.Backdrop != nil {
+			summary.Title = doc.Meta.Name
+			summary.Theme = body
+		}
+		summaryJson, _ := json.Marshal(summary)
+		mc.Set(&memcache.Item{
+			Key:        cacheKey,
+			Value:      summaryJson,
+			Expiration: expiration,
+		})
+		return c.JSON(http.StatusOK, summary)
+	}
+
+	z := html.NewTokenizer(bytes.NewReader(body))
 	for {
 		tt := z.Next()
 		switch tt {
